@@ -6,8 +6,8 @@ import Badge from '../../components/Badge';
 import Button from '../../components/Button';
 import LoadError from '../../components/LoadError';
 import LoadingView from '../../components/LoadingView';
-import { getOrder } from '../../api/orders';
-import { initiateOnlinePayment } from '../../api/payments';
+import { cancelOrder, getOrder } from '../../api/orders';
+import { confirmOnlinePayment, initiateOnlinePayment } from '../../api/payments';
 import { getErrorMessage, isConflict } from '../../api/errors';
 import { loadRazorpay } from '../../api/razorpay';
 import { ORDER_STATUS_BADGE, ITEM_STATUS_BADGE, LIVE_STATUSES } from './status';
@@ -25,6 +25,7 @@ export default function OrderStatusScreen() {
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [paying, setPaying] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -47,7 +48,23 @@ export default function OrderStatusScreen() {
     return () => clearInterval(id);
   }, [isLive, load]);
 
+  const handleCancel = async () => {
+    if (cancelling || !window.confirm('Cancel this order?')) return;
+    setError('');
+    setCancelling(true);
+    try {
+      setOrder(await cancelOrder(orderId));
+    } catch (err) {
+      // e.g. the shop started packing a moment ago
+      setError(getErrorMessage(err, 'Could not cancel this order.'));
+      load();
+    } finally {
+      setCancelling(false);
+    }
+  };
+
   const handlePayOnline = async () => {
+    if (paying) return;
     setError('');
     setInfo('');
     setPaying(true);
@@ -63,12 +80,21 @@ export default function OrderStatusScreen() {
         order_id: payment.razorpay_order_id,
         name: 'Order payment',
         description: `Order #${orderId.slice(0, 8)}`,
-        // The backend marks the bill paid when Razorpay's webhook arrives;
-        // polling picks that up.
-        handler: () => {
-          setInfo('Payment received — confirming with the shop…');
+        // Confirm right away with Razorpay's signed response. If that call
+        // fails (e.g. connection drop), the webhook still marks it paid
+        // and polling picks it up, so the buyer is never asked to pay twice.
+        handler: async (response) => {
+          setInfo('Payment received — confirming…');
+          try {
+            await confirmOnlinePayment(orderId, response);
+          } catch {
+            setInfo('Payment received. It may take a minute to show as paid.');
+          }
           load();
         },
+      });
+      rzp.on?.('payment.failed', (resp) => {
+        setError(resp?.error?.description || 'The payment did not go through. You can try again or pay in cash.');
       });
       rzp.open();
     } catch (err) {
@@ -138,6 +164,10 @@ export default function OrderStatusScreen() {
         {info ? <p className={styles.info}>{info}</p> : null}
         {order.status === 'billed' ? <Button title="Pay online" onClick={handlePayOnline} loading={paying} /> : null}
         {order.status === 'paid' ? <p className={styles.info}>Paid ✓ — it's in your Spending.</p> : null}
+        {order.status === 'cancelled' ? <p className={styles.meta}>This order was cancelled.</p> : null}
+        {order.status === 'pending' ? (
+          <Button title="Cancel order" variant="outline" onClick={handleCancel} loading={cancelling} />
+        ) : null}
         {loadError ? <p className={styles.error}>{loadError}</p> : null}
       </div>
     </div>

@@ -22,6 +22,12 @@ export async function listMyOrders({ status, limit = 20, offset = 0 } = {}) {
   return data; // { items, has_more }
 }
 
+export async function cancelOrder(orderId) {
+  // Buyers can cancel only while the order is still pending (400 after that).
+  const { data } = await apiClient.post(`/orders/${orderId}/cancel`);
+  return data;
+}
+
 export async function getOrder(orderId) {
   const { data } = await apiClient.get(`/orders/${orderId}`);
   return data;

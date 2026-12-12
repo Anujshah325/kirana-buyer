@@ -97,8 +97,26 @@ export default function ShopScreen() {
     }
   };
 
+  // The cart may hold items from a different shop (one order = one shop).
+  const cartIsElsewhere = Boolean(shop && cart.shop && cart.shop.id !== shop.id && cart.items.length > 0);
+
+  // Before adding here: make this shop's cart current, asking first if
+  // that would throw away items picked at another shop.
+  const claimCart = () => {
+    if (!cartIsElsewhere) return true;
+    const ok = window.confirm(
+      `Your cart has ${cart.items.length} item(s) from ${cart.shop.shop_name}. Clear it and start a new order at ${shop.shop_name}?`
+    );
+    if (ok) cart.switchShop(shop);
+    return ok;
+  };
+
+  const handleAddProduct = (product) => {
+    if (claimCart()) cart.addProduct(product);
+  };
+
   const handleAddCustom = () => {
-    if (!customName.trim()) return;
+    if (!customName.trim() || !claimCart()) return;
     cart.addCustomItem(customName);
     setCustomName('');
   };
@@ -136,14 +154,23 @@ export default function ShopScreen() {
   }
   if (!shop) return <LoadingView />;
 
-  const quantityOf = (productId) => cart.items.find((i) => i.product_id === productId)?.quantity || 0;
-  const cartItemFor = (productId) => cart.items.find((i) => i.product_id === productId);
+  // Steppers only reflect this shop's cart, never another shop's.
+  const cartItemFor = (productId) => (cartIsElsewhere ? undefined : cart.items.find((i) => i.product_id === productId));
+  const quantityOf = (productId) => cartItemFor(productId)?.quantity || 0;
 
   return (
     <div className={styles.screen}>
       <TopBar title={shop.shop_name} onBack={() => navigate('/')} />
       <div className={styles.content} style={{ paddingBottom: cart.itemCount ? 90 : 16 }}>
         {shop.address ? <p className={styles.meta}>{shop.address}</p> : null}
+        {cartIsElsewhere ? (
+          <p className={styles.info}>
+            Your cart has items from {cart.shop.shop_name}. Adding items here will ask before starting a new cart.
+          </p>
+        ) : null}
+        {cart.isFull && !cartIsElsewhere ? (
+          <p className={styles.error}>Your cart has the maximum of 100 different items. Place this order first.</p>
+        ) : null}
 
         <Card>
           <div className={styles.row}>
@@ -208,7 +235,7 @@ export default function ShopScreen() {
                         <button className={styles.stepBtn} onClick={() => cart.setQuantity(cartItemFor(product.id).key, qty + 1)}>+</button>
                       </div>
                     ) : (
-                      <button className={styles.addBtn} disabled={outOfStock} onClick={() => cart.addProduct(product)}>
+                      <button className={styles.addBtn} disabled={outOfStock || (cart.isFull && !cartIsElsewhere)} onClick={() => handleAddProduct(product)}>
                         Add
                       </button>
                     )}
@@ -241,6 +268,7 @@ export default function ShopScreen() {
         <button className={styles.cartBar} onClick={() => navigate('/cart')}>
           <span>
             {cart.itemCount} item{cart.itemCount !== 1 ? 's' : ''}
+            {cartIsElsewhere ? ` from ${cart.shop.shop_name}` : ''}
           </span>
           <span>View cart →</span>
         </button>

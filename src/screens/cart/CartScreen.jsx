@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { IoCartOutline } from 'react-icons/io5';
 import TopBar from '../../components/TopBar';
@@ -15,10 +15,18 @@ export default function CartScreen() {
   const cart = useCart();
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState('');
+  // A ref, not just state: two taps in the same instant both see
+  // placing === false before React re-renders, and would place 2 orders.
+  const submitting = useRef(false);
 
-  const backToShop = () => navigate(-1);
+  // Straight to the shop (not history back: the cart may have been
+  // opened directly, e.g. after a reload, with no shop page behind it).
+  const backToShop = () =>
+    cart.shop?.qr_token ? navigate(`/shop/${encodeURIComponent(cart.shop.qr_token)}`) : navigate('/');
 
   const handlePlaceOrder = async () => {
+    if (submitting.current) return;
+    submitting.current = true;
     setError('');
     setPlacing(true);
     try {
@@ -38,6 +46,7 @@ export default function CartScreen() {
     } catch (err) {
       setError(getErrorMessage(err, 'Could not place the order. Please try again.'));
     } finally {
+      submitting.current = false;
       setPlacing(false);
     }
   };
